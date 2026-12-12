@@ -22,6 +22,7 @@ root.append(e('header', {}, e('div', {}, e('h1', {}, '流域观测判读台'), c
 
 let board;
 let selected = {view: 'map', period: 'early'};
+let pair = ['early', 'late'];
 let request;
 let boot;
 let pending;
@@ -86,6 +87,7 @@ async function initialize() {
 
 async function go(target) {
   if (!board) return;
+  if (target.from && target.to) pair = [target.from, target.to];
   selected = target.view === 'map' ? {period: 'early', ...target} : target;
   request?.abort();
   const context = new AbortController();
@@ -99,7 +101,7 @@ async function go(target) {
     else {
       const module = await modules[target.view]();
       if (signal.aborted) return;
-      output = await module.render({board, selected, signal, go, send: submit});
+      output = await module.render({board, selected, pair, signal, go, send: submit});
     }
     if (!signal.aborted) main.replaceChildren(output);
   } catch (error) {

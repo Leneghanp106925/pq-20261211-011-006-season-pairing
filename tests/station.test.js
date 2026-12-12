@@ -103,6 +103,38 @@ test('通过公开路由完成登记与签发，再读旧原据和新待办', as
   assert.equal((await app.get('/api/editions/A-001?sequence=1')).status, 404);
 });
 
+test('时期对查询只返回选定两期口径，非法时期对与越窗签发有一致响应', async t => {
+  const app = await http(t);
+  const board = await (await app.get('/api/board')).json();
+  assert.equal(board.periods.length, 4);
+  assert.deepEqual(board.defaultPair, ['early', 'late']);
+  assert.equal(board.minimumCoverage, 0.75);
+  const scoped = await (await app.get('/api/plot/terrace?from=dry&to=wet')).json();
+  assert.deepEqual(scoped.pair, ['dry', 'wet']);
+  assert.equal(scoped.scopedEvaluation.coverage.pair.join('/'), 'dry/wet');
+  assert.equal(typeof scoped.scopedEvaluation.coverage.startDay, 'number');
+  for (const route of ['/api/plot/terrace?from=wet&to=wet', '/api/plot/terrace?from=dry',
+    '/api/plot/terrace?from=future&to=wet']) {
+    const response = await app.get(route);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, 'invalid_pair');
+  }
+  // 先完成一笔判读，再验证窗外时期对不能签发。
+  await app.post('visit', 'visit_pair_1', observed('terrace', 3));
+  await app.post('interpret', 'review_pair_1', verdict());
+  const refused = await app.post('issue', 'issue_pair_1',
+    {...publicInput(), from: 'wet', to: 'late'});
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, 'pair_without_ground');
+  const allowed = await app.post('issue', 'issue_pair_2',
+    {...publicInput(), from: 'dry', to: 'wet'});
+  assert.equal(allowed.status, 201);
+  const editionId = (await allowed.json()).edition;
+  const detail = await (await app.get('/api/editions/' + editionId)).json();
+  assert.deepEqual(detail.pair, ['dry', 'wet']);
+  assert.equal(detail.rows[0].scopeText.length > 0, true);
+});
+
 test('不合法 API、工作版和请求正文有一致的状态响应', async t => {
   const app = await http(t);
   const home = await app.get('/');

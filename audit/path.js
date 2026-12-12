@@ -56,8 +56,10 @@ async function issue(page, title, id) {
 }
 
 async function download(page, id) {
+  const link = page.getByRole('link', {name: '下载 ' + id + ' CSV', exact: true});
+  await link.waitFor();
   const event = page.waitForEvent('download');
-  await page.getByRole('link', {name: '下载 ' + id + ' CSV', exact: true}).click();
+  await link.click();
   const file = await event;
   assert.equal(file.suggestedFilename(), id + '.csv');
   const data = await file.createReadStream();
@@ -89,8 +91,31 @@ export async function inspectWatershed(page, measure) {
   await button(page, '查看像素行').click();
   await page.getByRole('table', {name: '第 5 行原始像素'}).waitFor();
   await measure('first_detail');
+
+  // 切换到另一对允许比较的时期：一次下拉改动即把对照期由期末换成湿期，
+  // 起始期保持期初，节点最终只保留选定两期（期初/湿期）的细看瓦片。
+  const requests = [];
+  const collector = request => {
+    if (request.url().includes('/api/raster/detail/')) requests.push(new URL(request.url()).pathname);
+  };
+  page.on('request', collector);
+  await field(page, '观测期').nth(1).selectOption('wet');
+  await page.getByRole('img', {name: '细看影像 期初'}).waitFor();
+  await page.getByRole('img', {name: '细看影像 湿期'}).waitFor();
+  await page.locator('main h2', {hasText: '适用范围 · 期初 对 湿期'}).waitFor();
+  const dry = await pixel(page, '细看影像 期初');
+  const wet = await pixel(page, '细看影像 湿期');
+  assert.notDeepEqual(wet, dry, '切换时期对后细看画布必须显示新选时期');
+  await page.getByText('可计入同一次变化判断', {exact: false}).waitFor();
+  await measure('pair_detail');
+  page.off('request', collector);
+  const settled = [...new Set(requests)];
+  assert.deepEqual(settled.sort(),
+    ['/api/raster/detail/early/1/1', '/api/raster/detail/wet/1/1']);
+
   await button(page, '填写地面记录及判读').click();
   await heading(page, '梯田北缘 · 地面核验').waitFor();
+  await page.getByText('比较时期 期初 对 湿期').waitFor();
   await writeVisit(page, 3, 'loss', 'direct', '地面与两种影像一致', true);
   await review(page, 'loss', '允许确认退化信号');
   await measure('first_survey');
@@ -102,6 +127,7 @@ export async function inspectWatershed(page, measure) {
   await issue(page, '阶段成果', 'A-001');
   const old = await download(page, 'A-001');
   assert.match(old, /退化信号/u);
+  assert.match(old, /比较时期/u);
   await measure('first_edition');
   await button(page, '区域图斑').click();
   await button(page, '打开 梯田北缘').click();
@@ -126,7 +152,8 @@ export async function inspectWatershed(page, measure) {
   assert.equal(archive.row.observation.day, 3);
   assert.deepEqual(archive.observationsAfter.map(row => row.day), [5]);
   await measure('archived_edition');
-  const observation = await read(page, '/api/plot/terrace');
+  const observation = await read(page, '/api/plot/terrace?from=early&to=late');
   assert.equal(observation.visits.length, 2);
-  return {first, last, diff, old, observation, archive};
+  assert.deepEqual(observation.pair, ['early', 'late']);
+  return {first, last, dry, wet, diff, old, observation, archive};
 }

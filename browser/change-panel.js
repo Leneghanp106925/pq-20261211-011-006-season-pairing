@@ -18,12 +18,13 @@ function range({lower, upper}) {
   return lower + ' 到小于 ' + upper;
 }
 
-export function changePanel(before, after) {
+export function changePanel(before, after, labels) {
   const result = contrast(before, after);
   const drawing = surface('细看影像两期差值', result.width, result.height, 'change-image');
   drawContrast(drawing, result);
   return e('details', {class: 'changes'}, e('summary', {}, '查看差值图层'),
-    e('figure', {}, drawing, e('figcaption', {}, '黄褐色表示减小，绿色表示增大，灰色表示无对应观测。')),
+    e('figure', {}, drawing, e('figcaption', {},
+      '黄褐色表示减小，绿色表示增大，灰色表示没有同时有效的观测（' + labels.join(' 对 ') + '）。')),
     e('p', {}, '有效配对 ' + result.valid + ' 格，缺测 ' + result.missing + ' 格，平均差值 ' + (result.mean ?? '—')),
     table('细格差值分布', ['变化', '细格取值区间', '数量'],
       result.groups.map(group => [group.label, range(group), group.count])));

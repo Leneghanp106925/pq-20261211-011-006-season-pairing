@@ -19,13 +19,13 @@ export function lineProfile(first, last, row) {
   return data;
 }
 
-function sampleItems(left, right, y) {
+function sampleItems(left, right, y, labels) {
   const groups = lineProfile(left, right, y);
-  return table('第 ' + (y + 1) + ' 行原始像素', ['列', '期初', '期末', '两期差值'],
+  return table('第 ' + (y + 1) + ' 行原始像素', ['列', labels[0], labels[1], '两期差值'],
     groups.map(item => [item.x, item.initial ?? '缺测', item.final ?? '缺测', item.delta ?? '—']));
 }
 
-export function inspectPixels(first, last) {
+export function inspectPixels(first, last, labels) {
   const number = e('input', {type: 'number', min: 1, max: first.height, step: 1, value: 1, name: 'row'});
   const output = e('div', {});
   const status = e('p', {role: 'status', 'aria-live': 'polite'});
@@ -35,7 +35,7 @@ export function inspectPixels(first, last) {
       status.textContent = '请选择影像内的有效行';
       return;
     }
-    output.replaceChildren(sampleItems(first, last, y));
+    output.replaceChildren(sampleItems(first, last, y, labels));
     status.textContent = '现查看第 ' + (y + 1) + ' 行';
   }
   return e('details', {class: 'changes'}, e('summary', {}, '核对原始像素'),

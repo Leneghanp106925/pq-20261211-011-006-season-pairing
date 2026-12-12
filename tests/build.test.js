@@ -39,16 +39,26 @@ test('大小相同的构建改动也会被清单核验拒绝', async t => {
 });
 
 test('验收报告对照不同构建资源身份，次序不同但正文口径须不变', () => {
-  const data = {stages: [
+  const fixture = () => ({stages: [
     {name: 'first_map', rasters: [{path: '/t/0', body: 280}, {path: '/t/1', body: 230}]},
     {name: 'changed_period', rasters: [{path: '/t/2', body: 240}]},
     {name: 'first_detail', rasters: [{path: '/t/3', body: 583}]},
-  ]};
-  const other = structuredClone(data);
+    {name: 'pair_detail', rasters: [{path: '/t/4', body: 583}, {path: '/t/5', body: 560}]},
+  ]});
+  const data = fixture();
+  const other = fixture();
   other.stages[0].rasters.reverse();
   assert.doesNotThrow(() => checkIdentity(data, other));
-  other.stages[0].rasters[1].body++;
-  assert.throws(() => checkIdentity(data, other), /正文不一致/u);
-  data.stages[0].rasters[1].body = 583;
-  assert.throws(() => checkIdentity(data, data), /粗尺度/u);
+  const altered = fixture();
+  altered.stages[3].rasters[1].body++;
+  assert.throws(() => checkIdentity(fixture(), altered), /正文不一致/u);
+  const coarse = fixture();
+  coarse.stages[0].rasters = [{path: '/a', body: 583}, {path: '/b', body: 280}];
+  assert.throws(() => checkIdentity(coarse, coarse), /粗尺度/u);
+  const oversized = fixture();
+  oversized.stages[3].rasters = [{path: '/a', body: 583}, {path: '/b', body: 583}, {path: '/c', body: 240}];
+  assert.throws(() => checkIdentity(oversized, oversized), /两张瓦片/u);
+  const overBudget = fixture();
+  overBudget.stages[3].rasters = [{path: '/a', body: 700}, {path: '/b', body: 701}];
+  assert.throws(() => checkIdentity(overBudget, overBudget), /1400/u);
 });

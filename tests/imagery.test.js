@@ -1,11 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {available, imageTile, pairedStatistics} from '../imagery/pixels.js';
-import {periods, plots, tileWidth, across} from '../imagery/region.js';
+import {available, imageTile, pairedStatistics, pairCoverage} from '../imagery/pixels.js';
+import {defaultPair, periods, plots, resolvePair, tileWidth, across} from '../imagery/region.js';
 import {encode, decode} from '../imagery/codec.js';
 import {contrast, magnitude} from '../imagery/change.js';
 import {lineProfile} from '../browser/pixel-inspection.js';
 import {positions, renderTiles} from '../browser/tile-batch.js';
+
+test('干期细看完整覆盖，湿期局部缺测，期末补采只在单侧有效时不进入共同格', () => {
+  assert.deepEqual(periods, ['dry', 'early', 'wet', 'late']);
+  assert.ok(!imageTile('detail', 'dry', 1, 1).includes(255));
+  const wet = pairCoverage('detail', plots.terrace, ['dry', 'wet']);
+  assert.ok(wet.missing === undefined || wet.valid < tileWidth * tileWidth);
+  assert.ok(wet.valid < tileWidth * tileWidth);
+  assert.ok(wet.onlyFirst > 0 && wet.onlySecond === 0);
+  const dryWet = pairCoverage('detail', plots.terrace, ['dry', 'wet']);
+  assert.ok(dryWet.eligible);
+  // 期末相对期初补回的位置只在期末一侧有效，不能计入 early/late 共同判断。
+  const earlyLate = pairCoverage('detail', plots.terrace, ['early', 'late']);
+  assert.ok(earlyLate.onlySecond > 0);
+  assert.equal(earlyLate.valid, pairedStatistics('detail', plots.terrace).valid);
+  // 低覆盖图斑在任何时期对下都达不到签发覆盖。
+  for (const pair of [['dry', 'early'], ['dry', 'wet'], ['wet', 'late'], defaultPair]) {
+    assert.equal(pairCoverage('detail', plots.path, pair).eligible, false);
+  }
+});
+
+test('时期对规范化为时间窗顺序，非法组合被拒绝，区域层四期均可逆压缩', () => {
+  assert.deepEqual(resolvePair('late', 'early'), ['early', 'late']);
+  assert.deepEqual(resolvePair('dry', 'wet'), ['dry', 'wet']);
+  assert.equal(resolvePair('wet', 'wet'), null);
+  assert.equal(resolvePair('wet', 'future'), null);
+  for (const period of periods) {
+    for (let x = 0; x < across; x++) {
+      const tile = imageTile('overview', period, x, 0);
+      assert.deepEqual(decode(encode(tileWidth, tileWidth, tile)).pixels, tile);
+    }
+  }
+  assert.equal(available('detail', 'wet', 0, 0), false);
+});
 
 test('各期区域瓦片均可逆地压缩，细看瓦片只在有重点观测的位置存在', () => {
   for (const period of periods) {

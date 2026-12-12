@@ -1,12 +1,70 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {plots} from '../imagery/region.js';
-import {judge, sensors} from '../assessment/explain.js';
+import {judge, pairJudge, scopeVisit, sensors} from '../assessment/explain.js';
 import {triage} from '../survey/queue.js';
-import {edition, difference, selectedPlot, report} from '../edition/atlas.js';
+import {edition, difference, plotScope, selectedPlot, report} from '../edition/atlas.js';
 import {counts, archivedPlot} from '../edition/provenance.js';
 import {verify} from '../edition/integrity.js';
 import {harness, observed, verdict, publicInput} from './helpers.js';
+
+test('任意时期对按共同有效格评估，地面记录只在时间窗内适用，补采不能替代共同覆盖', () => {
+  const visits = [
+    {...observed('terrace', 2), id: 'terrace:1'},
+    {...observed('terrace', 25, 'gain'), id: 'terrace:2'},
+  ];
+  const dryWet = pairJudge(plots.terrace, visits, ['dry', 'wet']);
+  assert.equal(dryWet.scope.visit.day, 2);
+  assert.equal(dryWet.scope.end, 20);
+  const wetLate = pairJudge(plots.terrace, visits, ['wet', 'late']);
+  assert.equal(wetLate.scope.visit.day, 25);
+  assert.equal(wetLate.reason, 'ground_conflicts');
+  const noGround = pairJudge(plots.terrace, visits, ['wet', 'late']);
+  assert.deepEqual(noGround.pair, ['wet', 'late']);
+  assert.equal(noGround.scope.visit.day, 25);
+  // 窗外记录不会被选作适用依据：wet/late 窗口从第 20 日开始。
+  assert.equal(pairJudge(plots.terrace, visits, ['dry', 'early']).scope.visit.day, 2);
+  assert.equal(pairJudge(plots.terrace, visits, ['wet', 'late']).scope.visit.day, 25);
+  // 低覆盖图斑：间接观察无法补足，直接窗内观察才可以。
+  const indirect = [{...observed('path', 10, 'loss', 'inferred'), id: 'path:1'}];
+  const direct = [...indirect, {...observed('path', 11, 'loss', 'direct'), id: 'path:2'}];
+  assert.equal(pairJudge(plots.path, indirect, ['early', 'late']).coverage.eligible, false);
+  assert.equal(pairJudge(plots.path, indirect, ['early', 'late']).coverage.reason, 'supplement_not_counted');
+  assert.equal(pairJudge(plots.path, direct, ['early', 'late']).reason, 'ground_fills_gap');
+  // 窗外直接观察不能给覆盖不足的时期对补证。
+  const outside = [{...observed('path', 25, 'loss', 'direct'), id: 'path:1'}];
+  assert.equal(pairJudge(plots.path, outside, ['dry', 'early']).reason, 'awaiting_ground');
+  assert.deepEqual(scopeVisit(visits, ['dry', 'wet']).start, 1);
+});
+
+test('时期对随选择切换，比较与适用范围对应新选择，旧成果仍按旧编号复查', t => {
+  const app = harness(t);
+  app.pass();
+  const first = app.doIt('issue', {...publicInput(), from: 'dry', to: 'wet'});
+  assert.equal(first.edition, 'A-001');
+  // 同一图斑同一判读在另一时期对下是不同成果，可以再签发。
+  const second = app.doIt('issue', {...publicInput(), heading: '期初期末对照'});
+  assert.equal(second.edition, 'A-002');
+  const state = app.read();
+  assert.deepEqual(edition(state, 'A-001').pair, ['dry', 'wet']);
+  assert.deepEqual(edition(state, 'A-002').pair, ['early', 'late']);
+  const dryWet = plotScope(state, 'terrace', ['wet', 'dry']);
+  assert.deepEqual(dryWet.pair, ['dry', 'wet']);
+  assert.equal(dryWet.scopedEvaluation.coverage.pair.join('/'), 'dry/wet');
+  const csv = report(edition(state, 'A-001'));
+  assert.match(csv, /dry→wet/u);
+  // 覆盖不足且没有窗内直接观察的时期对不能签发，补采范围不改变结论。
+  app.doIt('visit', observed('path', 10, 'loss', 'inferred'));
+  app.doIt('interpret', verdict('path', 'unresolved'));
+  assert.throws(() => app.doIt('issue', {
+    ...publicInput(['path']), from: 'early', to: 'late',
+  }), {code: 'pair_ineligible'});
+  // 时间窗内没有地面记录时给出独立原因。
+  assert.throws(() => app.doIt('issue', {
+    ...publicInput(['path']), from: 'wet', to: 'late',
+  }), {code: 'pair_without_ground'});
+  assert.doesNotThrow(() => verify(app.read()));
+});
 
 test('只有直接观测可以补足细看覆盖缺口，三类证据互相制约', t => {
   const app = harness(t);

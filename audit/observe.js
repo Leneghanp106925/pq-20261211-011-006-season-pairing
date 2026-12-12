@@ -87,12 +87,12 @@ export async function startMeasure(context, page, files) {
 
 export function compareBuilds(single, split) {
   assert.deepEqual(single.business, split.business);
-  const [cold, change, detail, survey, queue, edition, final] = split.stages;
+  const [cold, change, detail, pairDetail, survey, queue, edition, final] = split.stages;
   const names = stage => stage.js.map(item => item.source);
   assert.deepEqual(names(cold), ['start.js']);
   assert.deepEqual(cold.api.map(item => item.path), ['/api/board']);
   assert.ok(cold.fcp > 0);
-  assert.equal(change.api.length, 0);
+  assert.ok(change.api.length === 0);
   const plots = detail.api.filter(item => item.path.startsWith('/api/plot/'));
   assert.deepEqual(plots.map(item => item.path), ['/api/plot/terrace']);
   assert.equal(queue.rasters.length, 0);
@@ -107,6 +107,13 @@ export function compareBuilds(single, split) {
   assert.deepEqual(names(detail), ['detail.js']);
   assert.deepEqual(detail.rasters.map(item => item.path).sort(),
     ['/api/raster/detail/early/1/1', '/api/raster/detail/late/1/1']);
+  // 切换时期对后只请求选定两期的细看瓦片，两图合计正文最多 1400 字节。
+  assert.deepEqual(names(pairDetail), []);
+  assert.deepEqual(pairDetail.rasters.map(item => item.path).sort(),
+    ['/api/raster/detail/early/1/1', '/api/raster/detail/wet/1/1']);
+  assert.ok(pairDetail.rasters.reduce((sum, item) => sum + item.body, 0) <= 1400);
+  const pairPlot = pairDetail.api.filter(item => item.path.startsWith('/api/plot/terrace'));
+  assert.equal(pairPlot.length, 1);
   assert.deepEqual(names(survey), ['survey.js']);
   assert.deepEqual(names(queue), ['queue.js']);
   assert.deepEqual(names(edition), ['atlas.js']);

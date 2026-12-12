@@ -3,9 +3,13 @@ import {action, e, section, table} from './dom.js';
 export function evidence(data, board, go) {
   const {row, observationsAfter} = data;
   const statistics = row.evaluation.view;
+  const labels = row.pair.map(id => board.periods.find(item => item.id === id).label);
   return section(data.id + ' · ' + row.label,
-    e('p', {}, '签发工作版 ' + data.basedOn + ' · 当时的地面记录日 ' + row.observation.day),
+    e('p', {}, '签发工作版 ' + data.basedOn + ' · 比较时期 ' + labels.join(' 对 ') +
+      ' · 当时的地面记录日 ' + row.observation.day),
     e('p', {}, board.outcomes[row.review.result] + ' · ' + row.review.explanation),
+    e('p', {}, '适用范围 · ' + board.scopeGuidance[row.evaluation.coverage.reason] +
+      ' · 地面窗口 第 ' + row.evaluation.scope.start + ' 日至第 ' + row.evaluation.scope.end + ' 日'),
     table('签发时使用的影像', ['图层', '配对细格', '平均变化', '观测信号'], [
       ['区域', statistics.overview.valid, statistics.overview.change, board.outcomes[statistics.overview.signal]],
       ['细看', statistics.detail.valid, statistics.detail.change ?? '—', board.outcomes[statistics.detail.signal] ?? '覆盖不足'],

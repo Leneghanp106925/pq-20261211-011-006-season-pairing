@@ -1,5 +1,5 @@
 import {plots} from '../imagery/region.js';
-import {judge} from '../assessment/explain.js';
+import {judge, pairJudge} from '../assessment/explain.js';
 import {currentReview, currentVisit} from '../survey/records.js';
 
 function invariant(value, id, label) {
@@ -34,7 +34,8 @@ export function verify(state) {
     for (const row of record.rows) {
       const stored = state.plots[row.id]?.visits[row.review.revision - 1];
       invariant(stored?.id === row.observation.id && stored?.day === row.observation.day, id, '现场证据');
-      const evidence = judge(plots[row.id], row.observation);
+      const evidence = pairJudge(plots[row.id], state.plots[row.id].visits, row.pair, stored);
+      invariant(stored.day >= evidence.scope.start && stored.day <= evidence.scope.end, id, '时期对适用地面证据');
       invariant(evidence.result === row.review.result && evidence.reason === row.review.reason,
         id, '签发时判读');
     }
